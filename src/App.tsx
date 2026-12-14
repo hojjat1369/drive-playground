@@ -116,7 +116,7 @@ function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
     return (
         <RigidBody ref={body} position={[0, 1, 0]} ccd enabledRotations={[false, false, false]} friction={0}
                    colliders={false}>
-            <CuboidCollider args={[0.5, 0.4, 1]}/>
+            <CuboidCollider args={[0.6, 0.3, 1]} position={[0, -0.1, 0]}/>
             <CarModel steerRefs={steerRefs} spinRefs={spinRefs} />
         </RigidBody>
     )
@@ -165,7 +165,7 @@ export default function App() {
                 />
 
                 <Suspense fallback={null}>
-                    <Physics debug timeStep="vary">
+                    <Physics timeStep="vary">
                         <RigidBody type="fixed" colliders={false}>
                             <CuboidCollider args={[100, 1, 100]} position={[0, -1, 0]}/>
                             <mesh rotation-x={-Math.PI / 2} receiveShadow>
