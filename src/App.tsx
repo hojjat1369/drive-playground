@@ -1,6 +1,6 @@
 import {Canvas, useFrame} from '@react-three/fiber'
-import {KeyboardControls, useKeyboardControls, Grid} from '@react-three/drei'
-import {Suspense, useRef, type RefObject} from 'react'
+import { KeyboardControls, useKeyboardControls, Grid, useGLTF, Environment } from '@react-three/drei'
+import { Suspense, useEffect, useRef, type RefObject } from 'react'
 import {Physics, RigidBody, CuboidCollider, type RapierRigidBody} from '@react-three/rapier'
 import * as THREE from 'three'
 
@@ -19,14 +19,40 @@ const tmpQuat = new THREE.Quaternion()
 const tmpPos = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
 const MAX_FWD = 14, MAX_REV = 5, ACCEL = 10, BRAKE = 20, DRAG = 4, STEER = 1.8
-const WHEELS: [number, number][] = [[-0.55, -0.7], [0.55, -0.7], [-0.55, 0.7], [0.55, 0.7]] // first two = front
+const WHEEL_NAMES = ['wheel-front-left', 'wheel-front-right', 'wheel-back-left', 'wheel-back-right'] // first two = front
+
+function CarModel({ steerRefs, spinRefs }: {
+    steerRefs: RefObject<THREE.Object3D[]>
+    spinRefs: RefObject<THREE.Object3D[]>
+}) {
+    const { scene, nodes } = useGLTF('/models/race.glb')
+
+    useEffect(() => {
+        scene.traverse((o) => {
+            if ((o as THREE.Mesh).isMesh) {
+                o.castShadow = true
+                o.receiveShadow = true
+            }
+        })
+        WHEEL_NAMES.forEach((name, i) => {
+            const w = nodes[name]
+            if (!w) return
+            w.rotation.order = 'YXZ'          // steer (Y) first, then roll (X)
+            w.userData.baseY = w.rotation.y   // remember the model's own wheel angle
+            spinRefs.current[i] = w
+            if (i < 2) steerRefs.current[i] = w
+        })
+    }, [scene, nodes, steerRefs, spinRefs])
+
+    return <primitive object={scene} rotation-y={Math.PI} position={[0, -0.4, 0]} />
+}
 
 function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
     const body = useRef<RapierRigidBody>(null!)
     const yaw = useRef(0)
     const speed = useRef(0)
-    const steerRefs = useRef<THREE.Group[]>([])
-    const spinRefs = useRef<THREE.Group[]>([])
+    const steerRefs = useRef<THREE.Object3D[]>([])
+    const spinRefs = useRef<THREE.Object3D[]>([])
     const [, get] = useKeyboardControls()
 
     useFrame((state, dt) => {
@@ -65,11 +91,9 @@ function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
         tmpDir.set(0, 0, -1).applyQuaternion(tmpQuat)
         b.setLinvel({x: tmpDir.x * s, y: v.y, z: tmpDir.z * s}, true)
 
-        // wheels: front ones steer, all roll
-        if (steerRefs.current.length === 4) {
-            steerRefs.current[0].rotation.y = steerRefs.current[1].rotation.y = turn * 0.4
-            spinRefs.current.forEach((w) => (w.rotation.x -= (s * dt) / 0.25))
-        }
+        // wheels: front ones steer, all roll (on top of each wheel's own base angle)
+        steerRefs.current.forEach((w) => (w.rotation.y = w.userData.baseY + turn * 0.4))
+        spinRefs.current.forEach((w) => (w.rotation.x -= Math.cos(w.userData.baseY) * (s * dt) / 0.3))
 
         const p = b.translation()
         tmpPos.set(p.x, p.y, p.z)
@@ -93,37 +117,7 @@ function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
         <RigidBody ref={body} position={[0, 1, 0]} ccd enabledRotations={[false, false, false]} friction={0}
                    colliders={false}>
             <CuboidCollider args={[0.5, 0.4, 1]}/>
-            <mesh castShadow position={[0, 0.1, 0]}>
-                <boxGeometry args={[1, 0.4, 2]}/>
-                <meshStandardMaterial color="orange"/>
-            </mesh>
-            <mesh castShadow position={[0, 0.45, 0.15]}>
-                <boxGeometry args={[0.8, 0.3, 0.9]}/>
-                <meshStandardMaterial color="#333"/>
-            </mesh>
-            {WHEELS.map(([x, z], i) => (
-                <group key={i} position={[x, -0.15, z]} ref={(el) => {
-                    if (el) steerRefs.current[i] = el
-                }}>
-                    <group ref={(el) => {
-                        if (el) spinRefs.current[i] = el
-                    }}>
-                        <mesh rotation-z={Math.PI / 2} castShadow>
-                            <cylinderGeometry args={[0.25, 0.25, 0.2, 16]}/>
-                            <meshStandardMaterial color="#111"/>
-                        </mesh>
-                        {/* spokes so the rolling is visible */}
-                        <mesh>
-                            <boxGeometry args={[0.21, 0.4, 0.06]}/>
-                            <meshStandardMaterial color="#eee"/>
-                        </mesh>
-                        <mesh>
-                            <boxGeometry args={[0.21, 0.06, 0.4]}/>
-                            <meshStandardMaterial color="#eee"/>
-                        </mesh>
-                    </group>
-                </group>
-            ))}
+            <CarModel steerRefs={steerRefs} spinRefs={spinRefs} />
         </RigidBody>
     )
 }
@@ -154,10 +148,11 @@ export default function App() {
     const lightRef = useRef<THREE.DirectionalLight>(null!)
     return (
         <KeyboardControls map={keys}>
-            <Canvas shadows camera={{position: [0, 8, 10], fov: 50}} style={{height: '100vh'}}>
+            <Canvas shadows="percentage" camera={{position: [0, 8, 10], fov: 50}} style={{height: '100vh'}}>
                 <color attach="background" args={['#9fd3ff']}/>
                 <Grid args={[200, 200]} cellColor="#4a8" sectionColor="#2a6" fadeDistance={60} position={[0, 0.01, 0]}/>
-                <ambientLight intensity={0.4}/>
+                <ambientLight intensity={0.2} />
+                <Environment preset="sunset" />
                 <directionalLight
                     ref={lightRef}
                     castShadow
