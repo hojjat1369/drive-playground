@@ -3,6 +3,7 @@ import { KeyboardControls, useKeyboardControls, Grid, useGLTF, Environment } fro
 import { Suspense, useEffect, useRef, type RefObject } from 'react'
 import {Physics, RigidBody, CuboidCollider, type RapierRigidBody} from '@react-three/rapier'
 import * as THREE from 'three'
+import { Perf } from 'r3f-perf'
 
 const keys = [
     {name: 'forward', keys: ['KeyW', 'ArrowUp']},
@@ -20,6 +21,11 @@ const tmpPos = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
 const MAX_FWD = 14, MAX_REV = 5, ACCEL = 10, BRAKE = 20, DRAG = 4, STEER = 1.8
 const WHEEL_NAMES = ['wheel-front-left', 'wheel-front-right', 'wheel-back-left', 'wheel-back-right'] // first two = front
+
+// performance experiments: switch one off at a time and measure
+const SHADOWS = true
+const ENV = true
+const GRID = true
 
 function CarModel({ steerRefs, spinRefs }: {
     steerRefs: RefObject<THREE.Object3D[]>
@@ -148,11 +154,12 @@ export default function App() {
     const lightRef = useRef<THREE.DirectionalLight>(null!)
     return (
         <KeyboardControls map={keys}>
-            <Canvas shadows="percentage" camera={{position: [0, 8, 10], fov: 50}} style={{height: '100vh'}}>
+            <Canvas shadows={SHADOWS ? 'percentage' : false} camera={{position: [0, 8, 10], fov: 50}} style={{height: '100vh'}}>
+                <Perf position="top-left" />
                 <color attach="background" args={['#9fd3ff']}/>
-                <Grid args={[200, 200]} cellColor="#4a8" sectionColor="#2a6" fadeDistance={60} position={[0, 0.01, 0]}/>
+                {GRID && <Grid args={[200, 200]} cellColor="#4a8" sectionColor="#2a6" fadeDistance={60} position={[0, 0.01, 0]}/>}
                 <ambientLight intensity={0.2} />
-                <Environment preset="sunset" />
+                {ENV && <Environment preset="sunset" />}
                 <directionalLight
                     ref={lightRef}
                     castShadow
