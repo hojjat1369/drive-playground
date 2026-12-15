@@ -64,22 +64,27 @@ function Road() {
 
 function Barriers() {
     const data = useMemo(() => {
-        const list: { pos: THREE.Vector3; angle: number; red: boolean }[] = []
-        const seg = (curve.getLength() / SAMPLES) * BARRIER_STEP // length of one block
+        const list: { pos: THREE.Vector3; angle: number; len: number; red: boolean }[] = []
+        const off = ROAD_WIDTH / 2 + 0.6 // distance from road center to barrier
+        // the point at sample i, pushed sideways by s * off (s = -1 left, +1 right)
+        const edge = (i: number, s: number) => {
+            const t = tangents[i % SAMPLES]
+            return pts[i % SAMPLES].clone().add(new THREE.Vector3(-t.z, 0, t.x).multiplyScalar(s * off))
+        }
         for (let i = 0; i < SAMPLES; i += BARRIER_STEP) {
-            const c = (i + BARRIER_STEP / 2) % SAMPLES              // center of this block
-            const t = tangents[c]
-            const side = new THREE.Vector3(-t.z, 0, t.x)
-            const angle = Math.atan2(t.x, t.z)
             for (const s of [-1, 1]) {
+                const a = edge(i, s)                   // start of this block on its own side
+                const b = edge(i + BARRIER_STEP, s)    // end of this block on its own side
+                const dir = b.clone().sub(a)
                 list.push({
-                    pos: pts[c].clone().addScaledVector(side, s * (ROAD_WIDTH / 2 + 0.6)).setY(0.4),
-                    angle,
+                    pos: a.clone().add(b).multiplyScalar(0.5).setY(0.4), // middle of the two ends
+                    angle: Math.atan2(dir.x, dir.z),
+                    len: dir.length(),
                     red: (i / BARRIER_STEP) % 2 === 0,
                 })
             }
         }
-        return { list, seg }
+        return { list }
     }, [])
 
     const ref = useRef<THREE.InstancedMesh>(null!)
@@ -87,11 +92,11 @@ function Barriers() {
     useLayoutEffect(() => {
         const m = new THREE.Matrix4()
         const q = new THREE.Quaternion()
-        const one = new THREE.Vector3(1, 1, 1)
+        const scale = new THREE.Vector3()
         const color = new THREE.Color()
         data.list.forEach((b, i) => {
             q.setFromAxisAngle(UP, b.angle)
-            m.compose(b.pos, q, one)
+            m.compose(b.pos, q, scale.set(1, 1, b.len))
             ref.current.setMatrixAt(i, m)
             ref.current.setColorAt(i, color.set(b.red ? '#d22' : '#eee'))
         })
@@ -102,12 +107,12 @@ function Barriers() {
     return (
         <RigidBody type="fixed" colliders={false}>
             {data.list.map((b, i) => (
-                <CuboidCollider key={i} args={[0.25, 0.4, data.seg / 2]}
+                <CuboidCollider key={i} args={[0.25, 0.4, b.len / 2]}
                                 position={b.pos.toArray()} rotation={[0, b.angle, 0]} />
             ))}
             <instancedMesh ref={ref} args={[undefined, undefined, data.list.length]}
                            castShadow receiveShadow frustumCulled={false}>
-                <boxGeometry args={[0.5, 0.8, data.seg]} />
+                <boxGeometry args={[0.5, 0.8, 1]} />
                 <meshStandardMaterial />
             </instancedMesh>
         </RigidBody>
