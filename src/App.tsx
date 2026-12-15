@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, type RefObject } from 'react'
 import {Physics, RigidBody, CuboidCollider, type RapierRigidBody} from '@react-three/rapier'
 import * as THREE from 'three'
 import { Perf } from 'r3f-perf'
+import { Track, TRACK_START } from './Track'
 
 const keys = [
     {name: 'forward', keys: ['KeyW', 'ArrowUp']},
@@ -25,7 +26,7 @@ const WHEEL_NAMES = ['wheel-front-left', 'wheel-front-right', 'wheel-back-left',
 // performance experiments: switch one off at a time and measure
 const SHADOWS = true
 const ENV = true
-const GRID = true
+const GRID = false
 
 function CarModel({ steerRefs, spinRefs }: {
     steerRefs: RefObject<THREE.Object3D[]>
@@ -55,7 +56,7 @@ function CarModel({ steerRefs, spinRefs }: {
 
 function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
     const body = useRef<RapierRigidBody>(null!)
-    const yaw = useRef(0)
+    const yaw = useRef(TRACK_START.yaw)
     const speed = useRef(0)
     const steerRefs = useRef<THREE.Object3D[]>([])
     const spinRefs = useRef<THREE.Object3D[]>([])
@@ -67,8 +68,10 @@ function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
 
         // safety net: respawn if the car fell through the world
         if (b.translation().y < -5) {
-            b.setTranslation({x: 0, y: 1, z: 0}, true)
+            const [sx, sy, sz] = TRACK_START.position
+            b.setTranslation({x: sx, y: sy, z: sz}, true)
             b.setLinvel({x: 0, y: 0, z: 0}, true)
+            yaw.current = TRACK_START.yaw
             speed.current = 0
         }
 
@@ -120,7 +123,7 @@ function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
     })
 
     return (
-        <RigidBody ref={body} position={[0, 1, 0]} ccd enabledRotations={[false, false, false]} friction={0}
+        <RigidBody ref={body} position={TRACK_START.position} ccd enabledRotations={[false, false, false]} friction={0}
                    colliders={false}>
             <CuboidCollider args={[0.6, 0.3, 1]} position={[0, -0.1, 0]}/>
             <CarModel steerRefs={steerRefs} spinRefs={spinRefs} />
@@ -132,7 +135,6 @@ const walls: [number, number, number, number, number, number][] = [
     // x, y, z, width, height, depth
     [0, 1, -100, 200, 2, 1], [0, 1, 100, 200, 2, 1],
     [-100, 1, 0, 1, 2, 200], [100, 1, 0, 1, 2, 200],
-    [0, 1, -15, 8, 2, 1], [10, 1, -8, 1, 2, 8], [-8, 1, 5, 4, 2, 4],
 ]
 
 function Walls() {
@@ -177,10 +179,11 @@ export default function App() {
                             <CuboidCollider args={[100, 1, 100]} position={[0, -1, 0]}/>
                             <mesh rotation-x={-Math.PI / 2} receiveShadow>
                                 <planeGeometry args={[200, 200]}/>
-                                <meshStandardMaterial color="#6a9"/>
+                                <meshStandardMaterial color="#4f7f3a"/>
                             </mesh>
                         </RigidBody>
                         <Walls/>
+                        <Track/>
                         <Car lightRef={lightRef}/>
                     </Physics>
                 </Suspense>
