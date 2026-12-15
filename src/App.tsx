@@ -1,10 +1,11 @@
 import {Canvas, useFrame} from '@react-three/fiber'
-import { KeyboardControls, useKeyboardControls, Grid, useGLTF, Environment } from '@react-three/drei'
-import { Suspense, useEffect, useRef, type RefObject } from 'react'
+import {KeyboardControls, useKeyboardControls, Grid, useGLTF, Environment} from '@react-three/drei'
+import {Suspense, useEffect, useRef, type RefObject} from 'react'
 import {Physics, RigidBody, CuboidCollider, type RapierRigidBody} from '@react-three/rapier'
 import * as THREE from 'three'
-import { Perf } from 'r3f-perf'
-import { Track, TRACK_START } from './Track'
+import {Perf} from 'r3f-perf'
+import {Track, TRACK_START, CHECKPOINTS, CP_RADIUS} from './Track'
+import {race} from './race'
 
 const keys = [
     {name: 'forward', keys: ['KeyW', 'ArrowUp']},
@@ -28,11 +29,11 @@ const SHADOWS = true
 const ENV = true
 const GRID = false
 
-function CarModel({ steerRefs, spinRefs }: {
+function CarModel({steerRefs, spinRefs}: {
     steerRefs: RefObject<THREE.Object3D[]>
     spinRefs: RefObject<THREE.Object3D[]>
 }) {
-    const { scene, nodes } = useGLTF('/models/race.glb')
+    const {scene, nodes} = useGLTF('/models/race.glb')
 
     useEffect(() => {
         scene.traverse((o) => {
@@ -51,7 +52,7 @@ function CarModel({ steerRefs, spinRefs }: {
         })
     }, [scene, nodes, steerRefs, spinRefs])
 
-    return <primitive object={scene} rotation-y={Math.PI} position={[0, -0.4, 0]} />
+    return <primitive object={scene} rotation-y={Math.PI} position={[0, -0.4, 0]}/>
 }
 
 function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
@@ -73,6 +74,8 @@ function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
             b.setLinvel({x: 0, y: 0, z: 0}, true)
             yaw.current = TRACK_START.yaw
             speed.current = 0
+            race.nextCp = 0
+            race.lapStart = 0
         }
 
         const {forward, back, left, right} = get()
@@ -107,6 +110,23 @@ function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
         const p = b.translation()
         tmpPos.set(p.x, p.y, p.z)
 
+        // lap timing: checkpoints must be passed in order
+        race.speed = s
+        const cp = CHECKPOINTS[race.nextCp]
+        if (Math.hypot(tmpPos.x - cp.x, tmpPos.z - cp.z) < CP_RADIUS) {
+            if (race.nextCp === 0) {
+                // crossing the start/finish line
+                const now = performance.now()
+                if (race.lapStart > 0) {
+                    race.lastLap = now - race.lapStart
+                    if (!race.bestLap || race.lastLap < race.bestLap) race.bestLap = race.lastLap
+                    race.laps++
+                }
+                race.lapStart = now
+            }
+            race.nextCp = (race.nextCp + 1) % CHECKPOINTS.length
+        }
+
         // follow camera, wider view at speed
         tmpCam.copy(offset).applyQuaternion(tmpQuat).add(tmpPos)
         state.camera.position.lerp(tmpCam, 1 - Math.pow(0.001, dt))
@@ -126,7 +146,7 @@ function Car({lightRef}: { lightRef: RefObject<THREE.DirectionalLight> }) {
         <RigidBody ref={body} position={TRACK_START.position} ccd enabledRotations={[false, false, false]} friction={0}
                    colliders={false}>
             <CuboidCollider args={[0.6, 0.3, 1]} position={[0, -0.1, 0]}/>
-            <CarModel steerRefs={steerRefs} spinRefs={spinRefs} />
+            <CarModel steerRefs={steerRefs} spinRefs={spinRefs}/>
         </RigidBody>
     )
 }
@@ -152,16 +172,55 @@ function Walls() {
     )
 }
 
+function Hud() {
+    const speedEl = useRef<HTMLDivElement>(null!)
+    const lapEl = useRef<HTMLDivElement>(null!)
+    const lastEl = useRef<HTMLDivElement>(null!)
+    const bestEl = useRef<HTMLDivElement>(null!)
+    const infoEl = useRef<HTMLDivElement>(null!)
+
+    useEffect(() => {
+        const fmt = (ms: number) => (ms ? (ms / 1000).toFixed(2) + ' s' : '--')
+        let id = 0
+        const tick = () => {
+            speedEl.current.textContent = `${Math.round(Math.abs(race.speed) * 3.6)} km/h`
+            lapEl.current.textContent = `Lap: ${race.lapStart ? fmt(performance.now() - race.lapStart) : 'cross the line'}`
+            lastEl.current.textContent = `Last: ${fmt(race.lastLap)}`
+            bestEl.current.textContent = `Best: ${fmt(race.bestLap)}`
+            infoEl.current.textContent = `Laps: ${race.laps}  ·  Checkpoint ${race.nextCp}/${CHECKPOINTS.length}`
+            id = requestAnimationFrame(tick)
+        }
+        tick()
+        return () => cancelAnimationFrame(id)
+    }, [])
+
+    return (
+        <div style={{
+            position: 'fixed', top: 12, right: 12, padding: '10px 14px', borderRadius: 10,
+            background: 'rgba(0,0,0,0.55)', color: '#fff', fontFamily: 'monospace', fontSize: 16,
+            lineHeight: 1.5, pointerEvents: 'none', minWidth: 180,
+        }}>
+            <div ref={speedEl} style={{fontSize: 26, fontWeight: 'bold'}}/>
+            <div ref={lapEl}/>
+            <div ref={lastEl}/>
+            <div ref={bestEl}/>
+            <div ref={infoEl} style={{opacity: 0.7, fontSize: 13}}/>
+        </div>
+    )
+}
+
 export default function App() {
     const lightRef = useRef<THREE.DirectionalLight>(null!)
     return (
         <KeyboardControls map={keys}>
-            <Canvas shadows={SHADOWS ? 'percentage' : false} camera={{position: [0, 8, 10], fov: 50}} style={{height: '100vh'}}>
-                <Perf position="top-left" />
+            <Canvas shadows={SHADOWS ? 'percentage' : false} camera={{position: [0, 8, 10], fov: 50}}
+                    style={{height: '100vh'}}>
+                <Perf position="top-left"/>
                 <color attach="background" args={['#9fd3ff']}/>
-                {GRID && <Grid args={[200, 200]} cellColor="#4a8" sectionColor="#2a6" fadeDistance={60} position={[0, 0.01, 0]}/>}
-                <ambientLight intensity={0.2} />
-                {ENV && <Environment preset="sunset" />}
+                {GRID && <Grid args={[200, 200]} cellColor="#4a8" sectionColor="#2a6" fadeDistance={60}
+                               position={[0, 0.01, 0]}/>}
+                <ambientLight intensity={0.2}/>
+                {ENV && <Environment preset="sunset"/>}
                 <directionalLight
                     ref={lightRef}
                     castShadow
@@ -188,6 +247,7 @@ export default function App() {
                     </Physics>
                 </Suspense>
             </Canvas>
+            <Hud/>
         </KeyboardControls>
     )
 }

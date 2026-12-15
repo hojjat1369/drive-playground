@@ -17,12 +17,22 @@ const curve = new THREE.CatmullRomCurve3(
 const pts = curve.getSpacedPoints(SAMPLES)                         // SAMPLES + 1 points, last = first
 const tangents = pts.map((_, i) => curve.getTangentAt(i / SAMPLES)) // direction of the road at each point
 
-// where the car starts: first point, facing along the road
+// direction of the road at the start line
 const t0 = tangents[0]
+const START_YAW = Math.atan2(-t0.x, -t0.z)
+
+// where the car starts: a few meters before the line, facing along the road
+const SPAWN = SAMPLES - 8
+const ts = tangents[SPAWN]
 export const TRACK_START = {
-    position: [pts[0].x, 1, pts[0].z] as [number, number, number],
-    yaw: Math.atan2(-t0.x, -t0.z),
+    position: [pts[SPAWN].x, 1, pts[SPAWN].z] as [number, number, number],
+    yaw: Math.atan2(-ts.x, -ts.z),
 }
+
+// checkpoints: evenly spaced along the track, index 0 = start/finish line
+const CP_COUNT = 8
+export const CHECKPOINTS = Array.from({ length: CP_COUNT }, (_, k) => pts[(k * SAMPLES) / CP_COUNT])
+export const CP_RADIUS = ROAD_WIDTH / 2 + 1
 
 function Road() {
     const geometry = useMemo(() => {
@@ -122,7 +132,7 @@ function StartLine() {
     }, [])
 
     return (
-        <mesh position={[pts[0].x, 0.03, pts[0].z]} rotation={[-Math.PI / 2, 0, TRACK_START.yaw]}>
+        <mesh position={[pts[0].x, 0.03, pts[0].z]} rotation={[-Math.PI / 2, 0, START_YAW]}>
             <planeGeometry args={[ROAD_WIDTH, 2]} />
             <meshStandardMaterial map={texture} />
         </mesh>
