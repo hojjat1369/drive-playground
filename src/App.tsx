@@ -215,7 +215,7 @@ export default function App() {
         <KeyboardControls map={keys}>
             <Canvas shadows={SHADOWS ? 'percentage' : false} camera={{position: [0, 8, 10], fov: 50}}
                     style={{height: '100vh'}}>
-                <Perf position="top-left"/>
+                {import.meta.env.DEV && <Perf position="top-left"/>}
                 <color attach="background" args={['#9fd3ff']}/>
                 {GRID && <Grid args={[200, 200]} cellColor="#4a8" sectionColor="#2a6" fadeDistance={60}
                                position={[0, 0.01, 0]}/>}
